@@ -137,7 +137,7 @@ try nvm_ls_remote_index_tab node std ''
 [ "_${CAPTURED_EXIT_CODE}" = '_3' ] || die "failed download: expected exit 3, got >${CAPTURED_EXIT_CODE}<"
 [ "_${CAPTURED_STDOUT}" = '_N/A' ] || die "failed download: got >${CAPTURED_STDOUT}<, expected >N/A<"
 try_err nvm_ls_remote_index_tab node std ''
-[ "_${CAPTURED_STDERR}" = '_Failed to download version list from https://***@mirror.example/node/index.tab' ] \
+[ "_${CAPTURED_STDERR}" = '_Failed to download version list from https://***@mirror.example/node/index.tab (exit code: 7)' ] \
   || die "failed download: got >${CAPTURED_STDERR}<"
 NVM_NODEJS_ORG_MIRROR='https://mirror.example/node'
 nvm_download() {

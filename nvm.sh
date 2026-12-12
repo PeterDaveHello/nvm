@@ -3236,8 +3236,10 @@ nvm_ls_remote_index_tab() {
 
   nvm_is_zsh && setopt local_options shwordsplit
   local VERSION_LIST
+  local DOWNLOAD_STATUS
   VERSION_LIST="$(nvm_download -L -s "${MIRROR}/index.tab" -o -)" || {
-    nvm_err "Failed to download version list from $(nvm_sanitize_url "${MIRROR}/index.tab")"
+    DOWNLOAD_STATUS=$?
+    nvm_err "Failed to download version list from $(nvm_sanitize_url "${MIRROR}/index.tab") (exit code: ${DOWNLOAD_STATUS})"
     nvm_echo 'N/A'
     return 3
   }

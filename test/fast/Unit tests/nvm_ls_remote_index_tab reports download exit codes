@@ -1,0 +1,59 @@
+#!/bin/sh
+# Mocks are called indirectly by the sourced nvm functions.
+# shellcheck disable=SC2329
+
+die () { echo "$@"; exit 1; }
+
+TEST_DIR="$(mktemp -d)" || die 'unable to create a temp dir'
+export TEST_DIR
+cleanup() {
+  command rm -rf "${TEST_DIR}"
+}
+trap cleanup 0
+
+export NVM_DIR="${TEST_DIR}/nvm"
+command mkdir -p "${NVM_DIR}" "${TEST_DIR}/bin" || die 'unable to create test directories'
+
+: nvm.sh
+set -- --no-use
+\. ../../../nvm.sh
+set --
+
+unset NVM_AUTH_HEADER NVM_LTS NVM_ONLY NVM_ONLY_SELECTED
+export NVM_NODEJS_ORG_MIRROR='https://mirror.example/node'
+export NVM_IOJS_ORG_MIRROR='https://mirror.example/iojs'
+
+# Use the real nvm_download with a failing executable for each backend.
+command cat > "${TEST_DIR}/bin/curl" <<'MOCK' || die 'unable to mock curl'
+#!/bin/sh
+if [ "${1-}" = '-V' ]; then
+  printf 'curl 7.47.0\nFeatures: SSL\n'
+  exit 0
+fi
+printf '%s\n' "$0" >> "${TEST_DIR}/requests" || exit 1
+printf 'version\tdate\tfiles\tnpm\tv8\tuv\tzlib\topenssl\tmodules\tlts\tsecurity\n'
+printf 'v99.0.0\t2026-01-01\tlinux-x64\t-\t-\t-\t-\t-\t-\tFailed\t-\n'
+exit "${DOWNLOAD_EXIT_CODE}"
+MOCK
+command cp "${TEST_DIR}/bin/curl" "${TEST_DIR}/bin/wget" || die 'unable to mock wget'
+command chmod +x "${TEST_DIR}/bin/curl" "${TEST_DIR}/bin/wget" || die 'unable to make mocks executable'
+export PATH="${TEST_DIR}/bin:${PATH}"
+
+nvm_has_executable() { [ "$1" = "${DOWNLOADER}" ]; }
+
+for CASE in 'curl 35 node' 'wget 4 iojs'; do
+  DOWNLOADER="${CASE%% *}"
+  REST="${CASE#* }"
+  export DOWNLOAD_EXIT_CODE="${REST%% *}"
+  FLAVOR="${REST#* }"
+  MIRROR="$(nvm_get_mirror "${FLAVOR}" std)" || die 'unable to resolve mirror'
+  : > "${TEST_DIR}/requests" || die 'unable to reset request count'
+  STATUS=0
+  OUTPUT="$(set +x; nvm_ls_remote_index_tab "${FLAVOR}" std '' 2> "${TEST_DIR}/stderr")" || STATUS=$?
+  [ "${STATUS}" = 3 ] || die "${CASE}: expected exit 3, got ${STATUS}"
+  [ "${OUTPUT}" = 'N/A' ] || die "${CASE}: expected N/A, got ${OUTPUT}"
+  [ "$(command cat "${TEST_DIR}/stderr")" = "Failed to download version list from ${MIRROR}/index.tab (exit code: ${DOWNLOAD_EXIT_CODE})" ] \
+    || die "${CASE}: missing downloader exit code: $(command cat "${TEST_DIR}/stderr")"
+  [ "$(command cat "${TEST_DIR}/requests")" = "${TEST_DIR}/bin/${DOWNLOADER}" ] || die "${CASE}: expected one download attempt"
+  [ ! -e "${NVM_DIR}/alias" ] && [ ! -e "${NVM_DIR}/.lts-status" ] || die "${CASE}: processed failed download"
+done
